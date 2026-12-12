@@ -494,12 +494,32 @@ static bool _recv_auth_raw(uint8_t *out, size_t *out_len, uint32_t ms) {
 }
 
 static bool _wait_notif_auth(const uint8_t *expected, size_t elen, uint32_t ms) {
-    uint8_t buf[256]; size_t blen;
+    uint8_t buf[256];
+    size_t blen;
     uint64_t deadline = esp_timer_get_time() / 1000 + ms;
     while ((esp_timer_get_time() / 1000) < deadline) {
-        uint32_t rem = deadline - (esp_timer_get_time() / 1000);
-        if (!_wait_queue(_q_auth_data, buf, &blen, (rem > 3000) ? 3000 : rem)) break;
-        if (blen == elen && memcmp(buf, expected, elen) == 0) return true;
+        uint32_t rem = (uint32_t)(deadline - (esp_timer_get_time() / 1000));
+        uint32_t step = (rem > 500) ? 500 : rem;
+        if (_wait_queue(_q_auth_data, buf, &blen, step)) {
+            if ((blen == elen && memcmp(buf, expected, elen) == 0) ||
+                (elen == 4 && blen >= 4 && memcmp(buf, expected, 4) == 0)) {
+                return true;
+            }
+            ESP_LOGW(TAG, "auth_data len=%d b0..3=%02x,%02x,%02x,%02x",
+                     (int)blen,
+                     blen > 0 ? buf[0] : 0, blen > 1 ? buf[1] : 0,
+                     blen > 2 ? buf[2] : 0, blen > 3 ? buf[3] : 0);
+        }
+        if (_wait_queue(_q_auth_ctrl, buf, &blen, 0)) {
+            if ((blen == elen && memcmp(buf, expected, elen) == 0) ||
+                (elen == 4 && blen >= 4 && memcmp(buf, expected, 4) == 0)) {
+                return true;
+            }
+            ESP_LOGW(TAG, "auth_ctrl len=%d b0..3=%02x,%02x,%02x,%02x",
+                     (int)blen,
+                     blen > 0 ? buf[0] : 0, blen > 1 ? buf[1] : 0,
+                     blen > 2 ? buf[2] : 0, blen > 3 ? buf[3] : 0);
+        }
     }
     return false;
 }
@@ -607,15 +627,17 @@ static void _auth(void) {
             if (code == AUTH_SUCCESS || code == AUTH_ACTIVATE) {
                 _keys = keys; _send_it = 0; _seq = 1; _ra = 0;
                 ESP_LOGI(TAG, "Auth OK!");
+                _set_state(BLE_READY);
+                _last_keepalive = esp_timer_get_time() / 1000;
                 if (!_auto_off_done) {
                     _auto_off_done = true;
+                    vTaskDelay(pdMS_TO_TICKS(300));
                     ESP_LOGI(TAG, "Trigger one-time port off after auth");
                     for (uint8_t k = 1; k <= 4; k++) {
                         _send_set_async(k, 0, 0, true);
+                        vTaskDelay(pdMS_TO_TICKS(200));
                     }
                 }
-                _set_state(BLE_READY);
-                _last_keepalive = esp_timer_get_time() / 1000;
                 return;
             }
             ESP_LOGW(TAG, "Auth failed: 0x%02X", code); goto fail;
