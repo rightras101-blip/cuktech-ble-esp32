@@ -520,6 +520,8 @@ static bool _auth_sync_send_data(const uint8_t *data, size_t len) {
     return _wru_nr(_auth_data_handle, data, len);
 }
 
+static bool _send_set_async(uint8_t piid, uint32_t value, uint32_t poll_seq, bool no_result);
+
 static void _auth(void) {
     ESP_LOGI(TAG, "Auth start");
     uint8_t buf[512]; size_t blen;
