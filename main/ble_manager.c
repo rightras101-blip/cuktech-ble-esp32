@@ -604,12 +604,16 @@ static void _auth(void) {
             ESP_LOGI(TAG, "Auth result: 0x%02X", code);
             if (code == AUTH_SUCCESS || code == AUTH_ACTIVATE) {
                 _keys = keys; _send_it = 0; _seq = 1; _ra = 0;
-                _set_state(BLE_READY); _last_keepalive = esp_timer_get_time() / 1000;
                 ESP_LOGI(TAG, "Auth OK!");
                 if (!_auto_off_done) {
                     _auto_off_done = true;
-                    for (uint8_t k = 1; k <= 4; k++) _send_set_async(k, 0, 0, true);
+                    ESP_LOGI(TAG, "Trigger one-time port off after auth");
+                    for (uint8_t k = 1; k <= 4; k++) {
+                        _send_set_async(k, 0, 0, true);
+                    }
                 }
+                _set_state(BLE_READY);
+                _last_keepalive = esp_timer_get_time() / 1000;
                 return;
             }
             ESP_LOGW(TAG, "Auth failed: 0x%02X", code); goto fail;
